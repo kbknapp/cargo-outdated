@@ -13,6 +13,7 @@ use cargo::{
     CargoResult, GlobalContext,
     context::homedir,
     ops::{UpdateOptions, update_lockfile},
+    resolver::PublishAgePolicy,
     sources::{IndexSummary, config::SourceConfigMap, source::QueryKind},
     util::cache_lock::CacheLockMode,
     workspace::{Dependency, Package, PackageId, Summary, Workspace},
@@ -428,11 +429,22 @@ impl<'tmp> TempProject<'tmp> {
             if !source_id.is_crates_io() && !source_id.is_sparse() {
                 source.invalidate_cache();
             }
+            let age_policy = PublishAgePolicy::new(None, ws_context)?;
             let dependency = Dependency::parse(name, None, source_id)?;
             let mut query_result = block_on(source.query_vec(&dependency, QueryKind::Exact))?
                 .into_iter()
                 .filter_map(|summary| match summary {
-                    IndexSummary::Candidate(summary) => Some(summary),
+                    IndexSummary::Candidate(summary) => {
+                        // Filter out too recent packages that are not accepted
+                        // by the PublishAgePolicy
+                        if let Some(age_policy) = age_policy.as_ref()
+                            && age_policy.too_new(&summary).is_some()
+                        {
+                            None
+                        } else {
+                            Some(summary)
+                        }
+                    }
                     _ => None,
                 })
                 .collect::<Vec<_>>();
