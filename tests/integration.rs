@@ -214,6 +214,28 @@ example-dep  1.0.0    ---     1.0.1   Normal  ---
     );
 }
 
+#[cfg(unix)]
+#[cargo_test]
+fn read_only_manifest_and_lockfile() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let project = locked_project();
+    Package::new("example-dep", "1.0.1").local(true).publish();
+    for file in ["Cargo.toml", "Cargo.lock"] {
+        fs::set_permissions(project.root().join(file), fs::Permissions::from_mode(0o444)).unwrap();
+    }
+
+    assert_output(
+        &project,
+        str![[r#"
+Name         Project  Compat  Latest  Kind    Platform
+----         -------  ------  ------  ----    --------
+example-dep  1.0.0    1.0.1   1.0.1   Normal  ---
+
+"#]],
+    );
+}
+
 fn locked_project() -> Project {
     local_registry();
     Package::new("example-dep", "1.0.0").local(true).publish();
