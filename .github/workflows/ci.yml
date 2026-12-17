@@ -59,7 +59,7 @@ jobs:
           targets: ${{ matrix.target }}
 
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
 
       - name: Remove rust-toolchain.toml
         # contains nightly & linters/formatters
@@ -71,7 +71,7 @@ jobs:
 
       - name: Install MinGW
         if: matrix.target == 'x86_64-pc-windows-gnu'
-        uses: msys2/setup-msys2@v2
+        uses: msys2/setup-msys2@v2.35.0
         with:
           msystem: MINGW64
           install: mingw-w64-x86_64-gcc
