@@ -21,7 +21,7 @@ jobs:
           - stable
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
       - name: Remove rust-toolchain.toml
         # contains nightly & linters/formatters
@@ -38,7 +38,7 @@ jobs:
           toolchain: ${{ matrix.rust }}
           components: clippy, rustfmt
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@v2.9.3
 
       - name: Spell Check
         uses: crate-ci/typos@master
