@@ -26,6 +26,12 @@ use toml::{Value, value::Table};
 use super::{ElaborateWorkspace, Manifest};
 use crate::{Options, error::OutdatedError};
 
+/// Copy a file's contents without its permissions, so that read-only originals
+/// don't produce read-only copies that cannot be rewritten or locked.
+fn copy_writable(from: impl AsRef<Path>, to: impl AsRef<Path>) -> std::io::Result<()> {
+    fs::write(to, fs::read(from)?)
+}
+
 /// A temporary project
 pub struct TempProject<'tmp> {
     pub workspace: Rc<RefCell<Option<Workspace<'tmp>>>>,
@@ -72,7 +78,7 @@ impl<'tmp> TempProject<'tmp> {
             // e.g. /tmp/cargo.xxx/src/sub/Cargo.toml
             dest.push("Cargo.toml");
             tmp_manifest_paths.push(dest.clone());
-            fs::copy(from, &dest)?;
+            copy_writable(from, &dest)?;
 
             // Parse manifest, clean up keys, resolve workspace deps, and
             // re-serialize
@@ -106,7 +112,7 @@ impl<'tmp> TempProject<'tmp> {
             if lockfile.is_file() {
                 dest.pop();
                 dest.push("Cargo.lock");
-                fs::copy(lockfile, dest)?;
+                copy_writable(&lockfile, &dest)?;
             }
         }
 
@@ -117,7 +123,7 @@ impl<'tmp> TempProject<'tmp> {
             .any(|pkg| pkg.manifest_path() == virtual_root)
             && virtual_root.is_file()
         {
-            fs::copy(&virtual_root, temp_dir.path().join("Cargo.toml"))?;
+            copy_writable(&virtual_root, temp_dir.path().join("Cargo.toml"))?;
             Self::rewrite_virtual_root_paths(
                 &temp_dir.path().join("Cargo.toml"),
                 workspace_root,
@@ -127,7 +133,7 @@ impl<'tmp> TempProject<'tmp> {
             virtual_root.push("Cargo.lock");
 
             if virtual_root.is_file() {
-                fs::copy(&virtual_root, temp_dir.path().join("Cargo.lock"))?;
+                copy_writable(&virtual_root, temp_dir.path().join("Cargo.lock"))?;
             }
         }
 
