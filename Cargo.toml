@@ -52,4 +52,5 @@ lto = true
 
 [dev-dependencies]
 cargo-test-support = "0.12.0"
+jiff = "1.1.1"
 pretty_assertions = "1.2.0"

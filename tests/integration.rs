@@ -1,4 +1,7 @@
-use std::fs;
+use std::{
+    fs::{self, OpenOptions},
+    io::Write,
+};
 
 use cargo_test_support::{
     Project, cargo_test, paths,
@@ -7,6 +10,7 @@ use cargo_test_support::{
     registry::{Package, registry_path},
     str,
 };
+use jiff::{SignedDuration, Timestamp, Unit};
 
 #[cargo_test]
 fn available_update() {
@@ -290,7 +294,12 @@ example-dep  1.0.0    1.0.1   1.0.1   Normal  ---
 
 fn locked_project() -> Project {
     local_registry();
-    Package::new("example-dep", "1.0.0").local(true).publish();
+    let pubtime = Timestamp::now().round((Unit::Second, 1)).unwrap()
+        - SignedDuration::from_hours(52 * 7 * 24);
+    Package::new("example-dep", "1.0.0")
+        .local(true)
+        .pubtime(&pubtime.to_string())
+        .publish();
 
     let project = project()
         .file(
@@ -351,4 +360,138 @@ local-registry = {registry}
         ),
     )
     .unwrap();
+}
+
+#[cargo_test]
+fn too_recent_available_update() {
+    let project = locked_project();
+
+    {
+        let mut file = OpenOptions::new()
+            .append(true)
+            .open(paths::cargo_home().join("config.toml"))
+            .unwrap();
+        write!(
+            file,
+            r#"
+[registry]
+global-min-publish-age = "7 days"
+"#,
+        )
+        .unwrap();
+    }
+    Package::new("example-dep", "1.0.1")
+        .local(true)
+        .pubtime(&(Timestamp::now().round((Unit::Second, 1)).unwrap()).to_string())
+        .publish();
+    assert_output(
+        &project,
+        str![[r#"
+All dependencies are up to date, yay!
+
+"#]],
+    );
+}
+
+#[cargo_test]
+fn too_recent_available_update_per_registry_setting() {
+    let project = locked_project();
+
+    {
+        let mut file = OpenOptions::new()
+            .append(true)
+            .open(paths::cargo_home().join("config.toml"))
+            .unwrap();
+        write!(
+            file,
+            r#"
+[registries.crates-io]
+min-publish-age = "7 days"
+"#,
+        )
+        .unwrap();
+    }
+    Package::new("example-dep", "1.0.1")
+        .local(true)
+        .pubtime(&(Timestamp::now().round((Unit::Second, 1)).unwrap()).to_string())
+        .publish();
+    assert_output(
+        &project,
+        str![[r#"
+All dependencies are up to date, yay!
+
+"#]],
+    );
+}
+
+#[cargo_test]
+fn available_update_without_pubtime() {
+    let project = locked_project();
+
+    {
+        let mut file = OpenOptions::new()
+            .append(true)
+            .open(paths::cargo_home().join("config.toml"))
+            .unwrap();
+        write!(
+            file,
+            r#"
+[registry]
+global-min-publish-age = "7 days"
+"#,
+        )
+        .unwrap();
+    }
+    Package::new("example-dep", "1.0.1").local(true).publish();
+    assert_output(
+        &project,
+        str![[r#"
+Name         Project  Compat  Latest  Kind    Platform
+----         -------  ------  ------  ----    --------
+example-dep  1.0.0    1.0.1   1.0.1   Normal  ---
+
+"#]],
+    );
+}
+
+#[cargo_test]
+fn old_enough_available_update() {
+    let project = locked_project();
+
+    {
+        let mut file = OpenOptions::new()
+            .append(true)
+            .open(paths::cargo_home().join("config.toml"))
+            .unwrap();
+        write!(
+            file,
+            r#"
+[registry]
+global-min-publish-age = "7 days"
+"#,
+        )
+        .unwrap();
+    }
+    // Old enough to keep
+    let now = Timestamp::now().round((Unit::Second, 1)).unwrap();
+    let pubtime = now - SignedDuration::from_hours(8 * 24);
+    Package::new("example-dep", "1.0.1")
+        .local(true)
+        .pubtime(&pubtime.to_string())
+        .publish();
+    // Too recent to keep
+    Package::new("example-dep", "1.0.2")
+        .local(true)
+        .pubtime(&now.to_string())
+        .publish();
+
+    assert_output(
+        &project,
+        str![[r#"
+Name         Project  Compat  Latest  Kind    Platform
+----         -------  ------  ------  ----    --------
+example-dep  1.0.0    1.0.1   1.0.1   Normal  ---
+
+"#]],
+    );
 }
