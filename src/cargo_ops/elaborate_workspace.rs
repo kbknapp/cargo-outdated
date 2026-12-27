@@ -1,6 +1,6 @@
 use std::{
     cmp::Ordering,
-    collections::{BTreeSet, HashMap, HashSet, VecDeque},
+    collections::{BTreeSet, HashSet, VecDeque},
     fs::File,
     io::{self, Read, Write},
     path::Path,
@@ -138,13 +138,26 @@ impl<'ela> ElaborateWorkspace<'ela> {
             pkgs.insert(pkg_id, pkg.clone());
             let deps = pkg.dependencies();
             let mut dep_map = FxHashMap::default();
-            for dep_id in resolve.deps(pkg_id) {
-                for d in deps {
-                    if d.matches_id(dep_id.0, VersionReqMatchMode::Default) {
-                        dep_map.insert(dep_id.0, d.clone());
-                        break;
-                    }
-                }
+            for (dep_id, _) in resolve.deps(pkg_id) {
+                let mut matches = deps
+                    .iter()
+                    .filter(|d| d.matches_id(dep_id, VersionReqMatchMode::Default));
+                let Some(first) = matches.next() else {
+                    continue;
+                };
+                // A package ID can be declared under multiple dependency kinds.
+                // Keep dev-only edges for temporary manifest construction, but
+                // don't let one hide a normal or build dependency in the
+                // report.
+                let dep =
+                    if options.exclude_dev_dependencies && first.kind() == DepKind::Development {
+                        matches
+                            .find(|d| d.kind() != DepKind::Development)
+                            .unwrap_or(first)
+                    } else {
+                        first
+                    };
+                dep_map.insert(dep_id, dep.clone());
             }
             pkg_deps.insert(pkg_id, dep_map);
         }
@@ -158,6 +171,22 @@ impl<'ela> ElaborateWorkspace<'ela> {
         })
     }
 
+    /// Filter edges before queuing their subtrees, not just the final rows.
+    fn report_dependencies(
+        &self,
+        parent: PackageId,
+        options: &Options,
+    ) -> impl Iterator<Item = PackageId> {
+        self.pkg_deps
+            .get(&parent)
+            .into_iter()
+            .flatten()
+            .filter(move |(_, dep)| {
+                !options.exclude_dev_dependencies || dep.kind() != DepKind::Development
+            })
+            .map(|(&id, _)| id)
+    }
+
     /// Determine root package based on current workspace and CLI options
     pub fn determine_root(&self, options: &Options) -> CargoResult<PackageId> {
         if let Some(ref root_name) = options.root {
@@ -165,9 +194,10 @@ impl<'ela> ElaborateWorkspace<'ela> {
                 if root_name == workspace_root.name().as_str() {
                     Ok(workspace_root.package_id())
                 } else {
-                    for direct_dep in self.pkg_deps[&workspace_root.package_id()].keys() {
-                        if self.pkgs[direct_dep].name().as_str() == root_name {
-                            return Ok(*direct_dep);
+                    for direct_dep in self.report_dependencies(workspace_root.package_id(), options)
+                    {
+                        if direct_dep.name().as_str() == root_name {
+                            return Ok(direct_dep);
                         }
                     }
                     Err(anyhow!(
@@ -321,28 +351,27 @@ impl<'ela> ElaborateWorkspace<'ela> {
                 continue;
             }
             if options.depth.is_none_or(|max| depth < max) {
-                self.pkg_deps[&pkg]
-                    .keys()
+                self.report_dependencies(pkg, options)
                     .filter(|&dep| !skip.contains(dep.name().as_str()))
                     .filter(|&dep| {
                         !self.workspace_mode
                             || !self
                                 .workspace
                                 .members()
-                                .any(|member| member.package_id() == *dep)
+                                .any(|member| member.package_id() == dep)
                     })
-                    .for_each(|&dep| {
+                    .for_each(|dep| {
                         let name = dep.name();
-                        let compat_pkg = compat_pkg
-                            .and_then(|id| compat.pkg_deps.get(&id))
-                            .map(HashMap::keys)
-                            .and_then(|mut deps| deps.find(|dep| dep.name() == name))
-                            .cloned();
-                        let latest_pkg = latest_pkg
-                            .and_then(|id| latest.pkg_deps.get(&id))
-                            .map(HashMap::keys)
-                            .and_then(|mut deps| deps.find(|dep| dep.name() == name))
-                            .cloned();
+                        let compat_pkg = compat_pkg.and_then(|id| {
+                            compat
+                                .report_dependencies(id, options)
+                                .find(|dep| dep.name() == name)
+                        });
+                        let latest_pkg = latest_pkg.and_then(|id| {
+                            latest
+                                .report_dependencies(id, options)
+                                .find(|dep| dep.name() == name)
+                        });
                         queue.push_back(QueueEntry {
                             #[cfg(feature = "debug")]
                             path: {
