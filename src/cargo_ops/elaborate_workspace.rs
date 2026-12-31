@@ -1,6 +1,6 @@
 use std::{
     cmp::Ordering,
-    collections::{BTreeSet, HashMap, HashSet, VecDeque},
+    collections::{BTreeSet, HashSet, VecDeque},
     fs::File,
     io::{self, Read, Write},
     path::Path,
@@ -235,6 +235,28 @@ impl<'ela> ElaborateWorkspace<'ela> {
         ))
     }
 
+    /// Find the dependency of `parent` that corresponds to `dependency`
+    ///
+    /// `parent` can depend on several versions of a package, e.g. for different
+    /// platforms, so the one that is declared the same way is preferred.
+    fn find_same_dependency(
+        &self,
+        parent: PackageId,
+        dependency: &Dependency,
+    ) -> Option<PackageId> {
+        self.pkg_deps
+            .get(&parent)?
+            .iter()
+            .filter(|(id, _)| id.name() == dependency.package_name())
+            .max_by_key(|(id, other)| {
+                let same_declaration = other.name_in_toml() == dependency.name_in_toml()
+                    && other.kind() == dependency.kind()
+                    && other.platform() == dependency.platform();
+                (same_declaration, id.version())
+            })
+            .map(|(id, _)| *id)
+    }
+
     /// Resolve compatible and latest status from the corresponding
     /// `ElaborateWorkspace`s
     pub fn resolve_status(
@@ -322,27 +344,20 @@ impl<'ela> ElaborateWorkspace<'ela> {
             }
             if options.depth.is_none_or(|max| depth < max) {
                 self.pkg_deps[&pkg]
-                    .keys()
-                    .filter(|&dep| !skip.contains(dep.name().as_str()))
-                    .filter(|&dep| {
+                    .iter()
+                    .filter(|&(dep, _)| !skip.contains(dep.name().as_str()))
+                    .filter(|&(dep, _)| {
                         !self.workspace_mode
                             || !self
                                 .workspace
                                 .members()
                                 .any(|member| member.package_id() == *dep)
                     })
-                    .for_each(|&dep| {
-                        let name = dep.name();
-                        let compat_pkg = compat_pkg
-                            .and_then(|id| compat.pkg_deps.get(&id))
-                            .map(HashMap::keys)
-                            .and_then(|mut deps| deps.find(|dep| dep.name() == name))
-                            .cloned();
-                        let latest_pkg = latest_pkg
-                            .and_then(|id| latest.pkg_deps.get(&id))
-                            .map(HashMap::keys)
-                            .and_then(|mut deps| deps.find(|dep| dep.name() == name))
-                            .cloned();
+                    .for_each(|(&dep, dependency)| {
+                        let compat_pkg =
+                            compat_pkg.and_then(|id| compat.find_same_dependency(id, dependency));
+                        let latest_pkg =
+                            latest_pkg.and_then(|id| latest.find_same_dependency(id, dependency));
                         queue.push_back(QueueEntry {
                             #[cfg(feature = "debug")]
                             path: {

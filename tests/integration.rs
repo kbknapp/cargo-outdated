@@ -38,6 +38,46 @@ All dependencies are up to date, yay!
 }
 
 #[cargo_test]
+fn multiple_versions_of_a_dependency() {
+    local_registry();
+    for version in ["1.0.0", "2.0.0", "3.0.0"] {
+        Package::new("example-dep", version).local(true).publish();
+    }
+
+    let project = project()
+        .file(
+            "Cargo.toml",
+            r#"
+[package]
+name = "example"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+example-dep = "3.0"
+renamed-dep = { package = "example-dep", version = "2.0" }
+
+[target.'cfg(windows)'.dependencies]
+example-dep = "1.0"
+"#,
+        )
+        .file("src/lib.rs", "")
+        .build();
+    generate_lockfile(&project);
+
+    assert_output(
+        &project,
+        str![[r#"
+Name         Project  Compat  Latest  Kind    Platform
+----         -------  ------  ------  ----    --------
+example-dep  1.0.0    ---     3.0.0   Normal  cfg(windows)
+example-dep  2.0.0    ---     3.0.0   Normal  ---
+
+"#]],
+    );
+}
+
+#[cargo_test]
 fn workspace_dependency_update() {
     local_registry();
     Package::new("example-dep", "1.0.0").local(true).publish();
