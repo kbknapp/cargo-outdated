@@ -205,6 +205,7 @@ impl<'tmp> TempProject<'tmp> {
         let cargo_home_path = std::env::var_os("CARGO_HOME").map(std::path::PathBuf::from);
 
         let mut context = GlobalContext::new(shell, cwd, homedir);
+        context.nightly_features_allowed = true;
         context.configure(
             0,
             options.verbose == 0,
@@ -213,7 +214,7 @@ impl<'tmp> TempProject<'tmp> {
             options.locked(),
             options.offline,
             &cargo_home_path,
-            &[],
+            &options.unstable_flags,
             &[],
         )?;
         Ok(context)

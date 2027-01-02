@@ -100,6 +100,9 @@ pub struct Options {
     /// registries)
     #[arg(short, long)]
     pub offline: bool,
+    /// Unstable (nightly-only) flags to Cargo
+    #[arg(short = 'Z', value_name = "FLAG")]
+    pub unstable_flags: Vec<String>,
 }
 
 impl Options {

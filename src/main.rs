@@ -88,7 +88,7 @@ pub fn execute(options: Options, context: &mut GlobalContext) -> CargoResult<i32
         options.locked(),
         options.offline,
         &cargo_home_path,
-        &[],
+        &options.unstable_flags,
         &[],
     )?;
     debug!(context, format!("options: {options:?}"));
