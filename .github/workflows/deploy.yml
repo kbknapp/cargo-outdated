@@ -145,7 +145,7 @@ jobs:
           path: ./binaries
 
       - name: Create a release
-        uses: softprops/action-gh-release@v3.0.6
+        uses: softprops/action-gh-release@v3.1.1
         with:
           name: v${{ steps.tagName.outputs.tag }}
           files: |
