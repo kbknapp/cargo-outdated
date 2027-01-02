@@ -58,6 +58,9 @@ pub struct Options {
         use_value_delimiter = true
     )]
     pub exclude: Vec<String>,
+    /// Omit development-only dependency paths from the report
+    #[arg(long)]
+    pub exclude_dev_dependencies: bool,
     /// Path to the Cargo.toml file to use (Default to Cargo.toml in project
     /// root)
     #[arg(short, long, value_name = "PATH")]

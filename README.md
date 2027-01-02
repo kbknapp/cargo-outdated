@@ -122,6 +122,8 @@ Options:
                                 [values: list, json]
     -i, --ignore DEPENDENCIES   Comma separated list of dependencies to not print in the output
     -x, --exclude DEPENDENCIES  Comma separated list of dependencies to exclude from building
+        --exclude-dev-dependencies
+                                Omit development-only dependency paths from the report
     -q, --quiet                 Suppresses warnings
     -R, --root-deps-only        Only check root dependencies (Equivalent to --depth=1)
     -V, --version               Prints version information
@@ -139,6 +141,12 @@ Options:
     -p, --packages PKGS         Packages to inspect for updates
     -r, --root ROOT             Package to treat as the root package
 ```
+
+Use `cargo outdated --exclude-dev-dependencies` to skip dev-dependencies and
+packages reachable only through them. A package also used as a normal or build
+dependency is still reported through that path. This applies to both list and
+JSON output. You cannot select a development-only dependency as `--root` with
+this flag. Cargo still resolves the full workspace.
 
 ## Minimum Supported Rust Version (MSRV)
 
